@@ -17,6 +17,11 @@ a list of key takeaways, the body, and a link to the next post in the series.
 | 2026-12-10 | [Evaluating Agents That Write Code: A Practical Test Harness](2026-12-10-evaluating-code-agents.md) | ML and QA engineers           |
 | 2026-12-10 | [Context Is the New Context Window: Compaction, Rules, and Memory for Long-Running Agents](2026-12-10-context-compaction.md) | Agent developers and prompt engineers |
 | 2026-12-10 | [Swarm or Single Agent? Choosing an Orchestration Topology](2026-12-10-orchestration-topology.md) | Technical decision-makers and system architects |
+| 2026-12-10 | [Why Did the Agent Do That? Tracing, Replay, and Observability for Agent Runs](2026-12-10-agent-run-observability.md) | Platform engineers and SREs |
+| 2026-12-10 | [Tools Are the Interface: Designing Schemas, Errors, and Idempotency for Agents](2026-12-10-tool-design-for-agents.md) | Engineers building tool integrations and MCP servers |
+| 2026-12-10 | [The Resumable Agent: Checkpointing Runs That Outlive Their Process](2026-12-10-resumable-agent-checkpointing.md) | Backend and platform engineers running long-lived agent jobs |
+| 2026-12-10 | [Approval Fatigue: Humans in the Loop Without Humans in the Way](2026-12-10-approval-fatigue.md) | Engineering leads and risk or compliance owners |
+| 2026-12-10 | [Cost per Completed Task: The Unit Economics of an Agent Factory](2026-12-10-cost-per-completed-task.md) | Engineering leads and product owners budgeting an agent program |
 
 ## Reading order
 
@@ -36,6 +41,19 @@ The posts follow the agent lifecycle and can be read in order.
    (evaluation harness).
 4. **Sustain** coherence across multi-hour runs (context compaction).
 5. **Decide** when one agent should become several (orchestration topology).
+
+### Series three: operating the factory (2026-12-10)
+
+1. **Observe** a run as a graph of spans, replayable and cost-attributed
+   (agent run observability).
+2. **Define** the interface the agent spends its life talking to (tool design
+   for agents).
+3. **Persist** runs that outlive their process, checkpointed at side effects
+   (resumable agent).
+4. **Govern** the irreversible actions without rubber-stamping the rest
+   (approval fatigue).
+5. **Price** the work per completed task rather than per token (cost per
+   completed task).
 
 ## Contributing
 
