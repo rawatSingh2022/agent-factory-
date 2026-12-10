@@ -173,11 +173,11 @@ know is to have run the baseline first.
 - Write a merge contract with per-interface ownership and a verification step.
 - Run the single-agent baseline first, and compare against it.
 
-This closes the series on building, evaluating, and operating agents. The
-through-line across the five posts is the same: the hard part of agent systems
-is not the model call, it is everything around it — the pipeline, the sandbox,
-the harness, the context, and the topology.
+This closes the second series on building, evaluating, and operating agents.
+The through-line across the five posts is the same: the hard part of agent
+systems is not the model call, it is everything around it — the pipeline, the
+sandbox, the harness, the context, and the topology.
 
 ---
 
-Previous: [Context Is the New Context Window: Compaction, Rules, and Memory for Long-Running Agents](2026-12-10-context-compaction.md)
+Next: [Why Did the Agent Do That? Tracing, Replay, and Observability for Agent Runs](2026-12-10-agent-run-observability.md)
