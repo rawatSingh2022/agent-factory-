@@ -22,6 +22,11 @@ a list of key takeaways, the body, and a link to the next post in the series.
 | 2026-12-10 | [The Resumable Agent: Checkpointing Runs That Outlive Their Process](2026-12-10-resumable-agent-checkpointing.md) | Backend and platform engineers running long-lived agent jobs |
 | 2026-12-10 | [Approval Fatigue: Humans in the Loop Without Humans in the Way](2026-12-10-approval-fatigue.md) | Engineering leads and risk or compliance owners |
 | 2026-12-10 | [Cost per Completed Task: The Unit Economics of an Agent Factory](2026-12-10-cost-per-completed-task.md) | Engineering leads and product owners budgeting an agent program |
+| 2026-12-12 | [The Untrusted Page: Prompt Injection as a Build-Time Problem](2026-12-12-untrusted-page.md) | Security and platform engineers deploying agents that read external content |
+| 2026-12-12 | [When the Model Changes Under You: Pinning, Drift, and the Canary Build](2026-12-12-model-version-drift.md) | Platform engineers shipping agents against hosted models |
+| 2026-12-12 | [A Field Guide to Agent Failures: Classifying Runs That Didn't Complete](2026-12-12-agent-failure-taxonomy.md) | ML engineers and QA leads operating agent programs in production |
+| 2026-12-12 | [What an Agent Should Remember: Write Policies for Cross-Run Memory](2026-12-12-memory-write-policy.md) | Agent developers designing memory systems that persist between runs |
+| 2026-12-12 | [The Agent Is a Principal: Identity, Credentials, and Least Privilege](2026-12-12-agent-identity-least-privilege.md) | Platform and security engineers integrating agents with internal systems |
 
 ## Reading order
 
@@ -54,6 +59,19 @@ The posts follow the agent lifecycle and can be read in order.
    (approval fatigue).
 5. **Price** the work per completed task rather than per token (cost per
    completed task).
+
+### Series four: securing and sustaining the factory (2026-12-12)
+
+1. **Distrust** the page the agent reads, and put the defence in the tool layer
+   rather than in the prompt (the untrusted page).
+2. **Pin** the model as a dependency, and canary the upgrade like any other
+   change (model version drift).
+3. **Classify** the runs that did not complete, so each failure maps to a
+   different fix (agent failure taxonomy).
+4. **Curate** what survives between runs with a write policy rather than a
+   growing store (memory write policy).
+5. **Identify** the agent as a principal, and scope its credentials to the
+   task (agent identity).
 
 ## Contributing
 

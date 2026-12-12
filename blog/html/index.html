@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Factory Blog — Series Four (2026-12-12)</title>
+<style>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.65; color: #1a1a1a; background: #fbfbfa; }
+main { max-width: 46rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 0.75rem; letter-spacing: -0.01em; }
+p.sub { color: #66665f; margin: 0 0 2.5rem; }
+ol.posts { list-style: none; padding: 0; margin: 0; counter-reset: post; }
+ol.posts li { counter-increment: post; padding: 1.25rem 0; border-top: 1px solid #e2e2de; }
+ol.posts li::before { content: counter(post, decimal-leading-zero); display: block; font-size: 0.8rem; color: #0b5fff; font-weight: 600; letter-spacing: 0.08em; }
+ol.posts a { font-size: 1.15rem; font-weight: 600; text-decoration: none; color: inherit; }
+ol.posts a:hover { color: #0b5fff; }
+ol.posts .audience { display: block; color: #66665f; font-size: 0.88rem; margin-top: 0.25rem; }
+footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #e2e2de; color: #66665f; font-size: 0.85rem; }
+@media (prefers-color-scheme: dark) {
+body { background: #16161a; color: #e8e8e4; }
+ol.posts li, footer { border-color: #2e2e34; }
+p.sub, ol.posts .audience, footer { color: #a0a09a; }
+ol.posts a:hover, ol.posts li::before { color: #7aa2ff; }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Series four: securing and sustaining the factory</h1>
+<p class="sub">Five technical posts on the agent factory, published 2026-12-12.</p>
+<ol class="posts">
+<li><a href="2026-12-12-untrusted-page.html">The Untrusted Page: Prompt Injection as a Build-Time Problem</a><span class="audience">Security and platform engineers deploying agents that read external content</span></li>
+<li><a href="2026-12-12-model-version-drift.html">When the Model Changes Under You: Pinning, Drift, and the Canary Build</a><span class="audience">Platform engineers shipping agents against hosted models</span></li>
+<li><a href="2026-12-12-agent-failure-taxonomy.html">A Field Guide to Agent Failures: Classifying Runs That Didn't Complete</a><span class="audience">ML engineers and QA leads operating agent programs in production</span></li>
+<li><a href="2026-12-12-memory-write-policy.html">What an Agent Should Remember: Write Policies for Cross-Run Memory</a><span class="audience">Agent developers designing memory systems that persist between runs</span></li>
+<li><a href="2026-12-12-agent-identity-least-privilege.html">The Agent Is a Principal: Identity, Credentials, and Least Privilege</a><span class="audience">Platform and security engineers integrating agents with internal systems</span></li>
+</ol>
+<footer>Source Markdown lives in the <code>blog/</code> directory of the agent-factory repository.</footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Field Guide to Agent Failures: Classifying Runs That Didn't Complete</title>
+<meta name="description" content="ML engineers and QA leads operating agent programs in production">
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.65;
+    color: #1a1a1a;
+    background: #fbfbfa;
+  }
+  main { max-width: 46rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
+  header.site { border-bottom: 1px solid #e2e2de; margin-bottom: 2.5rem; padding-bottom: 1rem; }
+  header.site a { color: #0b5fff; text-decoration: none; font-weight: 600; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 0.75rem; letter-spacing: -0.01em; }
+  .meta { color: #66665f; font-size: 0.9rem; display: flex; gap: 1rem; flex-wrap: wrap; }
+  .meta .tags { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+  .meta .tag {
+    background: #efefe9; border-radius: 999px; padding: 0.1rem 0.55rem;
+    font-size: 0.78rem; color: #44443f;
+  }
+  h2 { font-size: 1.35rem; margin: 2.5rem 0 0.75rem; letter-spacing: -0.005em; }
+  h3 { font-size: 1.1rem; margin: 2rem 0 0.5rem; }
+  p { margin: 0 0 1rem; }
+  ul, ol { margin: 0 0 1rem; padding-left: 1.4rem; }
+  li { margin-bottom: 0.4rem; }
+  pre {
+    background: #1e1e1c; color: #f2f2ee; padding: 1rem 1.1rem;
+    border-radius: 8px; overflow-x: auto; font-size: 0.85rem; line-height: 1.5;
+  }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  p code, li code { background: #efefe9; padding: 0.1rem 0.35rem; border-radius: 4px; font-size: 0.88em; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  table { border-collapse: collapse; width: 100%; margin: 0 0 1rem; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid #e2e2de; }
+  th { background: #f1f1ec; font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e2e2de; margin: 2.5rem 0; }
+  a { color: #0b5fff; }
+  blockquote { margin: 0 0 1rem; padding-left: 1rem; border-left: 3px solid #d8d8d2; color: #55554f; }
+  footer.post { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e2e2de; font-size: 0.95rem; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #16161a; color: #e8e8e4; }
+    header.site, th, td, hr, footer.post { border-color: #2e2e34; }
+    th { background: #222228; }
+    p code, li code, .meta .tag { background: #26262c; color: #d2d2cc; }
+    .meta { color: #a0a09a; }
+    a { color: #7aa2ff; }
+  }
+</style>
+</head>
+<body>
+<main>
+<header class="site"><a href="https://rawatSingh2022.github.io/agent-factory-/blog/">agent-factory blog</a></header>
+<article>
+<h1>A Field Guide to Agent Failures: Classifying Runs That Didn't Complete</h1>
+<div class="meta">
+<span>2026-12-12</span>
+<span>ML engineers and QA leads operating agent programs in production</span>
+<span class="tags"><span class="tag">agents</span><span class="tag">reliability</span><span class="tag">failure-taxonomy</span><span class="tag">observability</span><span class="tag">evaluation</span></span>
+</div>
+<p>Every agent program has a number it watches: the completion rate. It is a
+useful number and a useless diagnosis, because it aggregates five different
+problems into one percentage. A run that stopped because a tool returned a
+malformed payload, a run that lost its goal at turn two hundred, and a run
+that was blocked by policy are all &quot;failures&quot;, and they have almost nothing in
+common. The first is a bug in an integration, the second is a context strategy
+problem, and the third is working as intended.</p>
+<p>The fix is a taxonomy. Not a large one — five classes cover most of what
+happens — but one that is small enough to apply consistently and specific
+enough that each class maps to a different owner, a different metric, and a
+different fix.</p>
+<h2>Key takeaways</h2>
+<ul>
+<li>&quot;It failed&quot; is not a diagnosis. Five classes cover most incomplete runs:
+tool error, context loss, policy block, planner derailment, and budget
+exhaustion.</li>
+<li>Each class needs a different metric, because each has a different
+denominator. Tool errors are counted per call, derailment per run, budget
+exhaustion per task.</li>
+<li>Policy blocks are not failures. They are the control working, and counting
+them as failures makes the control look like a defect.</li>
+<li>Classify from recorded evidence, not from the model&#39;s own account of what
+went wrong. A model&#39;s explanation of its failure is a guess, and it is
+often wrong in a flattering direction.</li>
+<li>Track the class distribution over time. A shift in the mix is an earlier
+signal than a shift in the total.</li>
+</ul>
+<h2>Five classes, five different problems</h2>
+<p>The classes are distinguished by what the agent was doing when it stopped, not
+by how it described the stop.</p>
+<pre><code class="language-text">class                 stopped because                    owner
+──────────────────────────────────────────────────────────────────────────
+tool error            a tool returned an error or a       integration owner
+                      malformed result
+context loss          the goal or a constraint was         agent developer
+                      no longer in context
+policy block          an action was denied by policy      platform or risk
+planner derailment    the agent pursued a goal that was    agent developer
+                      not the assigned goal
+budget exhaustion     tokens, time, or money ran out      product and platform
+</code></pre>
+<p>The classes are not perfectly exclusive, and they do not need to be. A
+derailed agent frequently exhausts its budget on the way to the wrong answer.
+The rule is to classify by the earliest cause in the trace, because that is
+the one a fix can reach. The budget exhaustion was a consequence; the
+derailment was the cause.</p>
+<pre><code class="language-python">from dataclasses import dataclass, field
+from enum import Enum
+
+
+class FailureClass(Enum):
+    TOOL_ERROR = &quot;tool_error&quot;
+    CONTEXT_LOSS = &quot;context_loss&quot;
+    POLICY_BLOCK = &quot;policy_block&quot;
+    PLANNER_DERAILMENT = &quot;planner_derailment&quot;
+    BUDGET_EXHAUSTION = &quot;budget_exhaustion&quot;
+
+
+@dataclass(frozen=True)
+class RunEvidence:
+    &quot;&quot;&quot;The observable facts of a run, independent of what the agent said.
+
+    Classification reads this record rather than the transcript&#39;s final
+    message, because the final message is a retrospective account produced
+    by the component under investigation.
+    &quot;&quot;&quot;
+
+    run_id: str
+    tool_error_count: int
+    policy_denials: list[str] = field(default_factory=list)
+    goal_changed: bool = False
+    model_calls: int = 0
+    max_model_calls: int = 1
+    budget_breached: bool = False
+    completed: bool = False
+
+
+def classify(evidence: RunEvidence) -&gt; FailureClass | None:
+    &quot;&quot;&quot;Return the earliest cause in the trace, or None for a completed run.&quot;&quot;&quot;
+    if evidence.completed:
+        return None
+    if evidence.tool_error_count &gt; 0 and evidence.model_calls &lt; evidence.max_model_calls:
+        return FailureClass.TOOL_ERROR
+    if evidence.policy_denials:
+        return FailureClass.POLICY_BLOCK
+    if evidence.goal_changed:
+        return FailureClass.PLANNER_DERAILMENT
+    if evidence.budget_breached or evidence.model_calls &gt;= evidence.max_model_calls:
+        return FailureClass.BUDGET_EXHAUSTION
+    return FailureClass.CONTEXT_LOSS
+</code></pre>
+<p>The ordering is the design. Tool error comes first because it is the most
+mechanical and the most often misreported: a run that died on a malformed
+tool result will frequently produce a final message about being unable to
+complete the task, which reads like a planning failure and is not one.</p>
+<p>The fallback to <code>CONTEXT_LOSS</code> deserves a note. It is the class with the
+weakest direct evidence — there is no event that says &quot;the agent forgot&quot; — so
+it is assigned when the trace shows no mechanical cause. That makes it a
+diagnosis of exclusion, which is honest, and it is the reason the class needs
+the human review discussed below.</p>
+<h2>Each class has its own denominator</h2>
+<p>A completion rate divides completed runs by started runs. It is a fine
+top-line number and a terrible diagnostic, because it hides the fact that the
+five classes have different natural units.</p>
+<pre><code class="language-text">class                 metric                                healthy shape
+──────────────────────────────────────────────────────────────────────────
+tool error            tool errors per 100 calls              falling
+context loss          constraint violations per 100 runs    flat and low
+policy block          denials per 100 runs, by rule          flat
+planner derailment    derailments per 100 long runs          falling
+budget exhaustion     exhausted per 100 started tasks        falling
+</code></pre>
+<p>Normalising per call rather than per run is the single most useful change.
+A run with forty tool calls and one error is not the same risk as a run with
+two calls and one error, and the per-run view reports them identically.</p>
+<pre><code class="language-python">from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ClassRate:
+    &quot;&quot;&quot;A rate for one failure class, with the unit it is measured in.&quot;&quot;&quot;
+
+    failure_class: FailureClass
+    numerator: int
+    denominator: int
+    unit: str
+
+    def per_hundred(self) -&gt; float:
+        if self.denominator == 0:
+            return 0.0
+        return 100.0 * self.numerator / self.denominator
+
+    def describe(self) -&gt; str:
+        return (
+            f&quot;{self.failure_class.value}: {self.per_hundred():.2f} &quot;
+            f&quot;per 100 {self.unit}&quot;
+        )
+</code></pre>
+<h2>Policy blocks are not failures</h2>
+<p>The most common classification mistake is counting a policy block as a
+failure. When an agent tries to delete a production table and the platform
+refuses, the run did not complete and nothing went wrong. The control worked,
+which is the outcome the control exists to produce.</p>
+<pre><code class="language-yaml">failureAccounting:
+  # A denial is recorded as an outcome, not a failure, so the completion rate
+  # does not punish the policy for doing its job.
+  policyBlockCountsAsFailure: false
+  separateMetrics:
+    - name: policyDenialsByRule
+      groupBy: ruleId
+    - name: policyDenialsByTask
+      groupBy: taskId
+  # A denial that repeats for the same task is a design problem, not a
+  # security problem: the agent is being asked to do something it may not do.
+  alertWhen:
+    - metric: policyDenialsByTask
+      sameTaskRepeatsAbove: 3
+</code></pre>
+<p>The alert is the useful part. A denial rate that is flat is healthy. A denial
+rate concentrated in one task is a signal that the task&#39;s instructions and the
+policy disagree, and the fix is to resolve the disagreement rather than to
+widen the policy.</p>
+<h2>Classification needs evidence, not testimony</h2>
+<p>The temptation is to ask the model why it failed. It will answer, fluently and
+plausibly, and the answer will be a reconstruction rather than a record. Models
+are good at producing explanations and bad at distinguishing an explanation
+from a memory.</p>
+<p>The evidence that does classify reliably is already in the trace:</p>
+<ul>
+<li><strong>Tool errors</strong> are events with a tool name, an error code, and a timestamp.</li>
+<li><strong>Policy denials</strong> are events with a rule identifier and the arguments that
+were denied.</li>
+<li><strong>Budget exhaustion</strong> is a counter against a limit, and it is exact.</li>
+<li><strong>Goal change</strong> is a comparison between the assigned goal and the goal the
+agent is pursuing, which is measurable if the run records a goal statement
+at a fixed cadence.</li>
+<li><strong>Context loss</strong> is the exclusion case, and it is the one that benefits from
+a sampled human review.</li>
+</ul>
+<pre><code class="language-python">from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class GoalRecord:
+    &quot;&quot;&quot;The agent&#39;s stated goal, sampled at a fixed cadence.&quot;&quot;&quot;
+
+    turn: int
+    stated_goal: str
+
+
+def detect_goal_drift(
+    assigned_goal: str, records: list[GoalRecord], similarity: &quot;callable[[str, str], float]&quot;, minimum_similarity: float
+) -&gt; list[GoalRecord]:
+    &quot;&quot;&quot;Flag sampled goals that no longer resemble the assigned goal.
+
+    Sampling at a fixed cadence rather than only at the end is what makes
+    derailment visible as a process: the goal usually degrades over several
+    turns before the run is unrecoverable.
+    &quot;&quot;&quot;
+    return [
+        record
+        for record in records
+        if similarity(assigned_goal, record.stated_goal) &lt; minimum_similarity
+    ]
+</code></pre>
+<p>The cadence matters more than the similarity function. A goal sampled every
+twenty-five turns produces a curve, and a curve distinguishes a sudden
+derailment from a slow one — which are different bugs with different fixes.</p>
+<h2>The distribution is the signal</h2>
+<p>Once every run carries a class, the interesting dashboard is not the total
+failure count but the mix. The mix moves before the total does, because a fix
+in one class usually pushes some runs into another.</p>
+<pre><code class="language-text">week    tool     context   policy   derail   budget    completed
+────────────────────────────────────────────────────────────────────
+ 44     61%        12%       9%      11%       7%        91.2%
+ 45     58%        13%      10%      12%       7%        91.0%
+ 46     38%        14%      11%      24%      13%        90.4%
+</code></pre>
+<p>Read week 46 against week 44. Tool errors fell by a third, which is the
+integration work landing. Derailment more than doubled and budget exhaustion
+nearly doubled, which is what happens when an agent that used to fail fast on
+a broken tool now keeps going and spends its budget on the wrong path. The
+completion rate moved by less than a point, and it would have taken another
+month to notice.</p>
+<h2>A starting checklist</h2>
+<ol>
+<li>Adopt a small taxonomy — tool error, context loss, policy block, planner
+derailment, budget exhaustion — and define the classes by observable
+evidence.</li>
+<li>Classify by the earliest cause in the trace, not the final message.</li>
+<li>Give each class its own denominator, and count tool errors per call.</li>
+<li>Record policy blocks as an outcome rather than a failure, and alert when
+denials concentrate on one task.</li>
+<li>Sample the stated goal at a fixed cadence so derailment is a curve rather
+than a verdict.</li>
+<li>Review a sample of context-loss classifications by hand, since that class
+is a diagnosis of exclusion.</li>
+</ol>
+<p>The next post moves from a single run to the space between runs. Compaction
+keeps one run coherent; the harder question is what an agent should be allowed
+to remember the next time it starts.</p>
+<hr>
+<p>Previous: <a href="2026-12-12-model-version-drift.md">When the Model Changes Under You: Pinning, Drift, and the Canary Build</a></p>
+<p>Next: <a href="2026-12-12-memory-write-policy.md">What an Agent Should Remember: Write Policies for Cross-Run Memory</a></p>
+
+</article>
+</main>
+</body>
+</html>
