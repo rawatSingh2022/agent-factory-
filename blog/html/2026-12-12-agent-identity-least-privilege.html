@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Agent Is a Principal: Identity, Credentials, and Least Privilege</title>
+<meta name="description" content="Platform and security engineers integrating agents with internal systems">
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.65;
+    color: #1a1a1a;
+    background: #fbfbfa;
+  }
+  main { max-width: 46rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
+  header.site { border-bottom: 1px solid #e2e2de; margin-bottom: 2.5rem; padding-bottom: 1rem; }
+  header.site a { color: #0b5fff; text-decoration: none; font-weight: 600; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 0.75rem; letter-spacing: -0.01em; }
+  .meta { color: #66665f; font-size: 0.9rem; display: flex; gap: 1rem; flex-wrap: wrap; }
+  .meta .tags { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+  .meta .tag {
+    background: #efefe9; border-radius: 999px; padding: 0.1rem 0.55rem;
+    font-size: 0.78rem; color: #44443f;
+  }
+  h2 { font-size: 1.35rem; margin: 2.5rem 0 0.75rem; letter-spacing: -0.005em; }
+  h3 { font-size: 1.1rem; margin: 2rem 0 0.5rem; }
+  p { margin: 0 0 1rem; }
+  ul, ol { margin: 0 0 1rem; padding-left: 1.4rem; }
+  li { margin-bottom: 0.4rem; }
+  pre {
+    background: #1e1e1c; color: #f2f2ee; padding: 1rem 1.1rem;
+    border-radius: 8px; overflow-x: auto; font-size: 0.85rem; line-height: 1.5;
+  }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  p code, li code { background: #efefe9; padding: 0.1rem 0.35rem; border-radius: 4px; font-size: 0.88em; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  table { border-collapse: collapse; width: 100%; margin: 0 0 1rem; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid #e2e2de; }
+  th { background: #f1f1ec; font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e2e2de; margin: 2.5rem 0; }
+  a { color: #0b5fff; }
+  blockquote { margin: 0 0 1rem; padding-left: 1rem; border-left: 3px solid #d8d8d2; color: #55554f; }
+  footer.post { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e2e2de; font-size: 0.95rem; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #16161a; color: #e8e8e4; }
+    header.site, th, td, hr, footer.post { border-color: #2e2e34; }
+    th { background: #222228; }
+    p code, li code, .meta .tag { background: #26262c; color: #d2d2cc; }
+    .meta { color: #a0a09a; }
+    a { color: #7aa2ff; }
+  }
+</style>
+</head>
+<body>
+<main>
+<header class="site"><a href="https://rawatSingh2022.github.io/agent-factory-/blog/">agent-factory blog</a></header>
+<article>
+<h1>The Agent Is a Principal: Identity, Credentials, and Least Privilege</h1>
+<div class="meta">
+<span>2026-12-12</span>
+<span>Platform and security engineers integrating agents with internal systems</span>
+<span class="tags"><span class="tag">agents</span><span class="tag">identity</span><span class="tag">credentials</span><span class="tag">least-privilege</span><span class="tag">audit</span><span class="tag">security</span></span>
+</div>
+<p>Ask who changed the record and the answer is a service account name shared by
+four agents, two cron jobs, and a script somebody wrote in 2023. The audit log
+is accurate and useless: it says the credential acted, and it cannot say which
+agent, which build, or on whose behalf.</p>
+<p>This is the gap between an agent that talks and an agent that acts. An agent
+that only produces text has no identity problem, because it changes nothing.
+The moment it can call a tool that writes, it is a principal — something that
+authenticates, is authorised, and is accountable — and treating it as anything
+else means the blast radius of every mistake is the size of the credential it
+borrowed.</p>
+<h2>Key takeaways</h2>
+<ul>
+<li>An agent that takes actions needs an identity of its own. Sharing a service
+account makes every action unattributable and every credential a
+superuser.</li>
+<li>Blast radius is an IAM question, not a prompt instruction. If the agent holds
+a credential that can reach ten services, no amount of prompt wording
+narrows that to one.</li>
+<li>Mint credentials per run, scope them to the task, and expire them with the
+run. The lifetime of a credential should be the lifetime of the work.</li>
+<li>Record the principal on every action, including the build and the human on
+whose behalf it acted. An audit trail that names only the credential is a
+log of keys.</li>
+<li>Deny by default and grant per task. A task&#39;s permission set should be
+reviewable in the same pull request as its prompt.</li>
+</ul>
+<h2>From service account to principal</h2>
+<p>A service account answers &quot;what credential was used&quot;. A principal answers &quot;who
+is acting, in what capacity, on whose behalf&quot;. The difference is the set of
+attributes attached to the identity, and those attributes are what the rest of
+the control plane keys on.</p>
+<pre><code class="language-text">service account          principal
+──────────────────────────────────────────────────────────────────────────
+name                     agent identity
+static password           per-run credential
+no owner                  build id and model snapshot
+no purpose                task id and task type
+no human                  on-behalf-of subject
+wide scope                task-scoped grants
+</code></pre>
+<p>The right-hand column is not a bigger service account. It is a different kind
+of object, and the attributes are what make the useful controls possible: a
+revoke by task, a budget by build, an audit query by human.</p>
+<pre><code class="language-python">from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+
+@dataclass(frozen=True)
+class AgentPrincipal:
+    &quot;&quot;&quot;The identity an agent acts under for one run.
+
+    Every field here is something a policy can key on. A principal that
+    carries only a name is a service account with extra steps, because none
+    of the interesting questions — which build, which task, for whom — can be
+    answered from it.
+    &quot;&quot;&quot;
+
+    agent_id: str
+    run_id: str
+    build_id: str
+    model_snapshot: str
+    task_id: str
+    task_type: str
+    on_behalf_of: str
+    issued_at: datetime
+    ttl_minutes: int
+
+    def expires_at(self) -&gt; datetime:
+        return self.issued_at + timedelta(minutes=self.ttl_minutes)
+
+    def is_expired(self, as_of: datetime) -&gt; bool:
+        return as_of &gt; self.expires_at()
+
+    def subject(self) -&gt; str:
+        &quot;&quot;&quot;A stable, sortable identifier for audit and policy records.&quot;&quot;&quot;
+        return (
+            f&quot;agent:{self.agent_id}/run:{self.run_id}/&quot;
+            f&quot;task:{self.task_id}/subject:{self.on_behalf_of}&quot;
+        )
+</code></pre>
+<p><code>subject</code> is the field worth pausing on. It encodes the four questions an
+incident review asks — which agent, which run, which task, for whom — into a
+single string that can be indexed. A log line that carries it can be grouped
+by any of the four without a join.</p>
+<h2>Credentials follow the work</h2>
+<p>A credential should be born when the run starts and die when it ends. Anything
+longer turns a transient agent into a standing account, and a standing account
+accumulates grants.</p>
+<pre><code class="language-yaml">credentialMint:
+  principal: agent:pr-reviewer/run:01J8Z9K4/task:pr-4821/subject:dana
+  ttlMinutes: 20
+  grants:
+    - resource: &quot;github:repo/acme/checkout&quot;
+      actions: [read, write_pull_request]
+    - resource: &quot;s3:agent-runs/builds/8ab11f0/*&quot;
+      actions: [read, write]
+  denies:
+    - resource: &quot;github:repo/acme/*&quot;
+      actions: [merge, delete_branch]
+    - resource: &quot;secrets:*&quot;
+  # Revocation is bound to the run rather than to a timeout, so a run that is
+  # cancelled loses its credential immediately instead of at expiry.
+  revokeOn:
+    - run_completed
+    - run_cancelled
+    - policy_violation
+</code></pre>
+<p>The <code>denies</code> block is not redundant with <code>grants</code>, and this is the detail
+teams get wrong. A grant list narrows what is allowed; a deny list states what
+must stay forbidden even if a future grant widens. Putting <code>merge</code> in the deny
+list means a later change that adds a broad repository grant cannot
+accidentally make the agent able to merge.</p>
+<h2>Least privilege is a task property</h2>
+<p>The question &quot;what should this agent be allowed to do&quot; has no good answer at
+the agent level, because an agent runs many tasks. At the task level it has a
+short, reviewable answer.</p>
+<pre><code class="language-yaml">taskPermissions:
+  pr-review:
+    grants:
+      - resource: &quot;github:repo/{repo}&quot;
+        actions: [read, write_pull_request, write_comment]
+    denies:
+      - resource: &quot;github:repo/{repo}&quot;
+        actions: [merge, delete_branch, manage_access]
+    maxRepositoriesPerRun: 1
+
+  dependency-update:
+    grants:
+      - resource: &quot;github:repo/{repo}&quot;
+        actions: [read, write_pull_request]
+      - resource: &quot;package_registry:read&quot;
+        actions: [read]
+    denies:
+      - resource: &quot;github:repo/{repo}&quot;
+        actions: [merge, delete_branch]
+      - resource: &quot;secrets:*&quot;
+    maxRepositoriesPerRun: 1
+</code></pre>
+<p>Two properties make this reviewable. The grants name specific actions rather
+than a role, so the diff is legible to someone who is not an IAM specialist.
+And <code>maxRepositoriesPerRun</code> is a cardinality bound, which is the kind of
+constraint a prompt cannot express at all: &quot;only touch one repository&quot; is a
+sentence to a model and a number to a policy engine.</p>
+<pre><code class="language-python">from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Grant:
+    resource: str
+    actions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DenyRule:
+    resource: str
+    actions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class TaskPermissionSet:
+    task_type: str
+    grants: tuple[Grant, ...]
+    denies: tuple[DenyRule, ...]
+    max_resources_per_run: int
+
+
+@dataclass
+class AuthorizationDecision:
+    allowed: bool
+    reason: str
+    matched_deny: DenyRule | None = None
+
+
+def authorize(
+    permissions: TaskPermissionSet,
+    principal: AgentPrincipal,
+    resource: str,
+    action: str,
+    resources_touched: list[str] = field(default_factory=list),
+) -&gt; AuthorizationDecision:
+    &quot;&quot;&quot;Deny-first authorisation for one action.
+
+    Denies are evaluated before grants and before the cardinality bound,
+    because a deny that is checked after a grant is a deny that can be
+    overridden by a wide grant.
+    &quot;&quot;&quot;
+    if principal.is_expired(datetime.now()):
+        return AuthorizationDecision(False, &quot;principal credential expired&quot;)
+    if principal.task_type != permissions.task_type:
+        return AuthorizationDecision(False, &quot;principal is not scoped to this task&quot;)
+
+    for deny in permissions.denies:
+        if _rule_matches(deny, resource, action):
+            return AuthorizationDecision(False, &quot;denied by rule&quot;, deny)
+
+    for grant in permissions.grants:
+        if _rule_matches(grant, resource, action):
+            touched = set(resources_touched) | {_resource_prefix(resource)}
+            if len(touched) &gt; permissions.max_resources_per_run:
+                return AuthorizationDecision(
+                    False,
+                    f&quot;would touch {len(touched)} resources, &quot;
+                    f&quot;limit is {permissions.max_resources_per_run}&quot;,
+                )
+            return AuthorizationDecision(True, &quot;granted&quot;)
+
+    return AuthorizationDecision(False, &quot;no grant matched&quot;)
+
+
+def _rule_matches(rule: Grant | DenyRule, resource: str, action: str) -&gt; bool:
+    return _resource_matches(rule.resource, resource) and (
+        &quot;*&quot; in rule.actions or action in rule.actions
+    )
+
+
+def _resource_matches(pattern: str, resource: str) -&gt; bool:
+    if pattern.endswith(&quot;*&quot;):
+        return resource.startswith(pattern[:-1])
+    return pattern == resource
+
+
+def _resource_prefix(resource: str) -&gt; str:
+    return resource.split(&quot;/&quot;, 1)[0]
+</code></pre>
+<p>The expiry check comes first for a reason that is easy to miss. An expired
+principal is not a principal that lacks permission for one action; it is a
+principal that should not be acting at all. Checking it first means an expired
+run fails everywhere at once, which is a much clearer signal than a run that
+fails on some calls and succeeds on others.</p>
+<h2>The audit trail names the principal</h2>
+<p>Attribution is the payoff. Every action records the principal&#39;s subject, and
+that single field turns four common incident questions into queries.</p>
+<pre><code class="language-text">question                                  query
+──────────────────────────────────────────────────────────────────────────
+which build deleted the branch?           group by build_id
+what did this run touch?                  filter by run_id
+how many repos did this task reach?       count distinct resource by task_id
+who was Dana&#39;s agent acting for?          filter by on_behalf_of
+</code></pre>
+<pre><code class="language-yaml">auditRecord:
+  version: 1
+  requiredFields:
+    - subject          # agent/run/task/on-behalf-of, encoded
+    - action
+    - resource
+    - decision         # allowed | denied
+    - reason
+    - credentialId
+    - recordedAt
+  # A record without a decision is a record that cannot distinguish an
+  # attempt from an effect, which is the difference between a security log
+  # and a change log.
+  requireDecisionOnDenial: true
+</code></pre>
+<p><code>requireDecisionOnDenial</code> is the field to insist on. Denied actions are the
+most valuable rows in the table, because they are the attempts — and a log
+that only records successes will tell you what happened and never what was
+tried.</p>
+<h2>A starting checklist</h2>
+<ol>
+<li>Give each agent an identity with build, task, and on-behalf-of attributes,
+and encode them in a single auditable subject string.</li>
+<li>Mint credentials per run, scope them to the task, and revoke them when the
+run ends rather than waiting for expiry.</li>
+<li>Define permissions per task type, with named actions and an explicit deny
+list that survives future grant widening.</li>
+<li>Add cardinality bounds, because &quot;one repository&quot; is a number to a policy
+engine and a suggestion to a model.</li>
+<li>Evaluate denies before grants, and check principal expiry before anything
+else.</li>
+<li>Record the principal, the decision, and the reason on every action,
+including denials.</li>
+</ol>
+<p>This closes series four. The first three series built an agent, built a
+factory around it, and learned to operate it. This one has been about the
+properties that decide whether it is safe to keep operating: what it may
+believe, what it may rely on, how it fails, what it remembers, and who it is.
+The through-line is unchanged. The hard part of agent systems is not the model
+call, and it is not the prompt either — it is the control plane you build
+around both.</p>
+<hr>
+<p>Previous: <a href="2026-12-12-memory-write-policy.md">What an Agent Should Remember: Write Policies for Cross-Run Memory</a></p>
+
+</article>
+</main>
+</body>
+</html>

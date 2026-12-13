@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What an Agent Should Remember: Write Policies for Cross-Run Memory</title>
+<meta name="description" content="Agent developers designing memory systems that persist between runs">
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.65;
+    color: #1a1a1a;
+    background: #fbfbfa;
+  }
+  main { max-width: 46rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
+  header.site { border-bottom: 1px solid #e2e2de; margin-bottom: 2.5rem; padding-bottom: 1rem; }
+  header.site a { color: #0b5fff; text-decoration: none; font-weight: 600; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 0.75rem; letter-spacing: -0.01em; }
+  .meta { color: #66665f; font-size: 0.9rem; display: flex; gap: 1rem; flex-wrap: wrap; }
+  .meta .tags { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+  .meta .tag {
+    background: #efefe9; border-radius: 999px; padding: 0.1rem 0.55rem;
+    font-size: 0.78rem; color: #44443f;
+  }
+  h2 { font-size: 1.35rem; margin: 2.5rem 0 0.75rem; letter-spacing: -0.005em; }
+  h3 { font-size: 1.1rem; margin: 2rem 0 0.5rem; }
+  p { margin: 0 0 1rem; }
+  ul, ol { margin: 0 0 1rem; padding-left: 1.4rem; }
+  li { margin-bottom: 0.4rem; }
+  pre {
+    background: #1e1e1c; color: #f2f2ee; padding: 1rem 1.1rem;
+    border-radius: 8px; overflow-x: auto; font-size: 0.85rem; line-height: 1.5;
+  }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  p code, li code { background: #efefe9; padding: 0.1rem 0.35rem; border-radius: 4px; font-size: 0.88em; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  table { border-collapse: collapse; width: 100%; margin: 0 0 1rem; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid #e2e2de; }
+  th { background: #f1f1ec; font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e2e2de; margin: 2.5rem 0; }
+  a { color: #0b5fff; }
+  blockquote { margin: 0 0 1rem; padding-left: 1rem; border-left: 3px solid #d8d8d2; color: #55554f; }
+  footer.post { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e2e2de; font-size: 0.95rem; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #16161a; color: #e8e8e4; }
+    header.site, th, td, hr, footer.post { border-color: #2e2e34; }
+    th { background: #222228; }
+    p code, li code, .meta .tag { background: #26262c; color: #d2d2cc; }
+    .meta { color: #a0a09a; }
+    a { color: #7aa2ff; }
+  }
+</style>
+</head>
+<body>
+<main>
+<header class="site"><a href="https://rawatSingh2022.github.io/agent-factory-/blog/">agent-factory blog</a></header>
+<article>
+<h1>What an Agent Should Remember: Write Policies for Cross-Run Memory</h1>
+<div class="meta">
+<span>2026-12-12</span>
+<span>Agent developers designing memory systems that persist between runs</span>
+<span class="tags"><span class="tag">agents</span><span class="tag">memory</span><span class="tag">retention</span><span class="tag">provenance</span><span class="tag">confidence</span><span class="tag">write-policy</span></span>
+</div>
+<p>Compaction is a solved problem in the narrow sense: keep a summary, protect a
+set of facts, stay inside the budget. It keeps one run coherent. The question
+that arrives later is harder, because it arrives after the run has ended: what
+should this agent still know tomorrow?</p>
+<p>Most teams answer it by writing everything down. The memory store grows, the
+retrieval gets noisier, and six months later the agent confidently repeats a
+convention that was abandoned in March. That is not a retrieval bug. It is a
+write policy that was never written, and the fix is to decide what deserves to
+persist before deciding how to find it again.</p>
+<h2>Key takeaways</h2>
+<ul>
+<li>Compaction keeps a run coherent; a write policy decides what survives it.
+These are different mechanisms with different failure modes.</li>
+<li>Memory is a write policy with retention, confidence, and provenance. A store
+without those three fields is a cache that grows forever.</li>
+<li>Write less than you think. The expensive failure is a stale memory that is
+retrieved with confidence, not a missing one.</li>
+<li>Record where a memory came from and when it was last confirmed. Provenance
+is what makes a memory correctable, and a memory without it is folklore.</li>
+<li>Measure memory by outcome: how often a retrieved memory helped, how often it
+contradicted a current instruction, and how much of the store is never read.</li>
+</ul>
+<h2>The store that grows forever</h2>
+<p>A memory system with no write policy has a single rule: if the agent learned
+something, save it. The rule feels correct, and it produces three failure
+modes that look like retrieval problems.</p>
+<pre><code class="language-text">symptom                              actual cause
+──────────────────────────────────────────────────────────────────────────
+irrelevant memories surface          no relevance floor on write, only on read
+agent repeats an obsolete fact       no retention, no last-confirmed timestamp
+two memories contradict              no confidence or precedence rule
+</code></pre>
+<p>The first is a write-side problem masquerading as a read-side one. A store
+that accepts everything will contain a great deal that is true once and
+useless afterwards, and no amount of embedding tuning will make those entries
+stop matching.</p>
+<h2>Three fields decide whether a memory is real</h2>
+<p>A memory worth storing is a claim with metadata, not a sentence. Three fields
+carry almost all of the decision.</p>
+<pre><code class="language-python">from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import Enum
+
+
+class MemoryKind(Enum):
+    PROCEDURE = &quot;procedure&quot;    # how to do something in this repository
+    PREFERENCE = &quot;preference&quot;  # how a person or team likes it done
+    FACT = &quot;fact&quot;              # a stable property of the system
+    OBSERVATION = &quot;observation&quot;  # a one-off thing that happened
+
+
+@dataclass
+class MemoryRecord:
+    &quot;&quot;&quot;A claim the agent may recall in a later run.
+
+    `confidence` and `provenance` are what separate a memory from an
+    anecdote. A record without a source cannot be corrected when it goes
+    stale, which is the same as being permanently wrong.
+    &quot;&quot;&quot;
+
+    content: str
+    kind: MemoryKind
+    confidence: float
+    source_run_id: str
+    source_artifact: str
+    created_at: datetime
+    last_confirmed_at: datetime
+    retention_days: int
+    times_recalled: int = 0
+    times_helpful: int = 0
+
+    def expires_at(self) -&gt; datetime:
+        return self.last_confirmed_at + timedelta(days=self.retention_days)
+
+    def is_expired(self, as_of: datetime) -&gt; bool:
+        return as_of &gt; self.expires_at()
+
+    def is_trusted(self, minimum_confidence: float) -&gt; bool:
+        return self.confidence &gt;= minimum_confidence
+</code></pre>
+<p><strong>Retention</strong> is the field teams skip, and it is the one that prevents the
+folklore outcome. A procedure belongs in the store for as long as the
+repository is shaped the way the procedure assumes, which is usually months. An
+observation belongs for days. Giving both an unlimited lifetime is how March&#39;s
+workaround becomes next year&#39;s convention.</p>
+<p><strong>Confidence</strong> is a number the runtime can act on. It is not a probability of
+truth in any rigorous sense; it is a summary of how the memory was formed,
+which is enough to order candidates at retrieval time.</p>
+<p><strong>Provenance</strong> is the field that makes correction possible. A memory that cites
+a run and an artefact can be checked against the current repository, and a
+memory that does not can only be believed.</p>
+<h2>The write policy</h2>
+<p>The policy answers one question: is this worth remembering? A small set of
+rules covers most of the ground.</p>
+<pre><code class="language-yaml">memoryWritePolicy:
+  version: 2
+  defaults:
+    confidenceFloor: 0.7
+    provenanceRequired: true
+  rules:
+    - when:
+        kind: procedure
+        confirmedBy: [test_pass, human_approval]
+      write: allow
+      retentionDays: 180
+      confidenceFrom: confirmation
+
+    - when:
+        kind: preference
+        statedBy: human
+        repeated: 1
+      write: allow
+      retentionDays: 90
+
+    - when:
+        kind: observation
+      write: deny
+      reason: &quot;one-off events do not survive a run unless they change a procedure&quot;
+
+    - when:
+        kind: fact
+        verifiedAgainst: repository
+      write: allow
+      retentionDays: 365
+
+  # A memory may only overwrite another if it outranks it on both confidence
+  # and recency. Otherwise the two are stored as a conflict for review.
+  conflictPolicy:
+    overwriteRequires: [higher_confidence, more_recent]
+    onConflict: flag_for_review
+</code></pre>
+<p>Two rules do most of the work. <code>provenanceRequired</code> blocks the largest class
+of bad memories, which are the ones the agent asserts without having done
+anything that could confirm them. And the <code>observation</code> rule is the one that
+keeps the store small: an agent that writes down every surprising event will
+produce a store that is mostly surprises.</p>
+<pre><code class="language-python">from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class WriteCandidate:
+    content: str
+    kind: MemoryKind
+    confidence: float
+    source_run_id: str
+    source_artifact: str
+
+
+@dataclass(frozen=True)
+class WriteDecision:
+    allowed: bool
+    reason: str
+
+
+def decide_write(candidate: WriteCandidate, policy: dict) -&gt; WriteDecision:
+    &quot;&quot;&quot;Apply the write policy before anything enters the store.
+
+    The checks are ordered cheapest-first. Provenance is checked before
+    confidence because a high-confidence memory with no source is still
+    uncorrectable, and uncorrectable is worse than uncertain.
+    &quot;&quot;&quot;
+    defaults = policy[&quot;defaults&quot;]
+
+    if defaults[&quot;provenanceRequired&quot;] and not candidate.source_artifact:
+        return WriteDecision(False, &quot;no provenance&quot;)
+
+    if candidate.confidence &lt; defaults[&quot;confidenceFloor&quot;]:
+        return WriteDecision(
+            False,
+            f&quot;confidence {candidate.confidence:.2f} below floor &quot;
+            f&quot;{defaults[&#39;confidenceFloor&#39;]:.2f}&quot;,
+        )
+
+    for rule in policy[&quot;rules&quot;]:
+        if rule[&quot;when&quot;][&quot;kind&quot;] != candidate.kind.value:
+            continue
+        if rule[&quot;write&quot;] == &quot;deny&quot;:
+            return WriteDecision(False, rule[&quot;reason&quot;])
+        return WriteDecision(True, f&quot;{candidate.kind.value} allowed&quot;)
+
+    return WriteDecision(False, &quot;no rule matched the candidate&#39;s kind&quot;)
+</code></pre>
+<p>The ordering inside <code>decide_write</code> is the interesting part. Provenance is
+checked before confidence on purpose: a memory that is confident and
+unsourced is the most dangerous thing in the store, because it will be
+retrieved often and cannot be checked.</p>
+<h2>Reading is where stale memory becomes visible</h2>
+<p>A write policy limits what enters. A read policy decides what is allowed out,
+and the two together are what keep the store honest.</p>
+<pre><code class="language-python">from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class RecallDecision:
+    memory: MemoryRecord
+    recalled: bool
+    reason: str
+
+
+def select_memories(
+    memories: list[MemoryRecord],
+    as_of: datetime,
+    minimum_confidence: float,
+    maximum_results: int,
+) -&gt; list[RecallDecision]:
+    &quot;&quot;&quot;Rank candidates and drop the ones that are expired or untrusted.
+
+    Expired memories are excluded rather than deleted immediately, so a
+    memory that is about to be re-confirmed by a later run is not lost
+    before the confirmation arrives.
+    &quot;&quot;&quot;
+    decisions: list[RecallDecision] = []
+    for memory in memories:
+        if memory.is_expired(as_of):
+            decisions.append(RecallDecision(memory, False, &quot;expired&quot;))
+            continue
+        if not memory.is_trusted(minimum_confidence):
+            decisions.append(RecallDecision(memory, False, &quot;low confidence&quot;))
+            continue
+        decisions.append(RecallDecision(memory, True, &quot;eligible&quot;))
+
+    eligible = [decision for decision in decisions if decision.recalled]
+    eligible.sort(
+        key=lambda decision: (
+            decision.memory.confidence,
+            decision.memory.last_confirmed_at,
+        ),
+        reverse=True,
+    )
+    for decision in eligible[maximum_results:]:
+        decisions[decisions.index(decision)] = RecallDecision(
+            decision.memory, False, &quot;below rank cutoff&quot;
+        )
+    return decisions
+</code></pre>
+<p>Ranking by confidence and then by recency is a deliberate choice. It means a
+recently confirmed procedure outranks an old one, and a high-confidence old
+fact outranks a recent guess — which is the right order for most agent work,
+where procedures go stale faster than facts.</p>
+<h2>Measuring whether memory helps</h2>
+<p>A memory system is easy to build and hard to justify, so measure it on
+outcomes rather than on size.</p>
+<ul>
+<li><strong>Helpfulness rate.</strong> Of the memories recalled in a run, how many were
+followed and how many were ignored? A recalled memory that is ignored is
+noise, and noise costs context budget.</li>
+<li><strong>Contradiction rate.</strong> How often a recalled memory conflicts with a current
+instruction. This is the number that justifies retention rules.</li>
+<li><strong>Store utilisation.</strong> The fraction of the store recalled in the last thirty
+days. A large unused fraction is a write policy that is too permissive.</li>
+<li><strong>Staleness at recall.</strong> The age of memories when they are recalled, against
+their retention window.</li>
+</ul>
+<pre><code class="language-text">month    store size    recalled    helpful    contradicted    utilisation
+─────────────────────────────────────────────────────────────────────────
+Oct          1,240        610        71%          4.2%           49%
+Nov          2,180        640        64%          7.9%           31%
+</code></pre>
+<p>That table is the signature of a write policy that opened too far. The store
+nearly doubled while recalls barely moved, helpfulness fell, and contradictions
+almost doubled. The fix is not better retrieval; it is a stricter policy on
+what gets written.</p>
+<h2>A starting checklist</h2>
+<ol>
+<li>Require provenance on every memory, and reject writes that cannot cite a
+run and an artefact.</li>
+<li>Give every memory a retention window by kind, and let observations expire
+fast.</li>
+<li>Store confidence as a field the runtime can act on, not as prose.</li>
+<li>Rank at recall by confidence and then recency, and exclude expired
+memories without deleting them immediately.</li>
+<li>Make overwrites require both higher confidence and greater recency, and
+flag conflicts for review instead of resolving them silently.</li>
+<li>Track helpfulness, contradiction, and store utilisation monthly.</li>
+</ol>
+<p>The next post closes the series with the question underneath all of these:
+when an agent takes real actions, what is it acting as? Identity is the
+control that makes every other control attributable.</p>
+<hr>
+<p>Previous: <a href="2026-12-12-agent-failure-taxonomy.md">A Field Guide to Agent Failures: Classifying Runs That Didn&#39;t Complete</a></p>
+<p>Next: <a href="2026-12-12-agent-identity-least-privilege.md">The Agent Is a Principal: Identity, Credentials, and Least Privilege</a></p>
+
+</article>
+</main>
+</body>
+</html>
